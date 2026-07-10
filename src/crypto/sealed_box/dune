@@ -1,0 +1,7 @@
+(library
+ (name sealed_box)
+ (libraries ec hash aes codec util)
+ (inline_tests
+  (flags (-verbose)))
+ (preprocess
+  (pps ppx_inline_test)))
