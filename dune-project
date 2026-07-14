@@ -14,7 +14,7 @@
  (allow_empty)
  (synopsis "A short synopsis")
  (description "A longer description")
- (depends ocaml ppx_inline_test zarith)
+ (depends ocaml ppx_inline_test zarith mirage-crypto-rng)
  (tags
   ("add topics" "to describe" your project)))
 

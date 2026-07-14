@@ -1,6 +1,6 @@
 (library
  (name ec)
- (libraries hash codec util zarith)
+ (libraries hash codec util zarith mirage-crypto-rng mirage-crypto-rng.unix)
  (inline_tests
   (flags (-verbose)))
  (preprocess

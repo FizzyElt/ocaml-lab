@@ -15,14 +15,13 @@ type key_pair =
     private_key : private_key
   }
 
+let () = Mirage_crypto_rng_unix.use_default ()
+
 (* ref https://growingswe.com/blog/elliptic-curve-cryptography *)
 
-(* Development-only PRNG. Replace with a cryptographically secure source (CSPRNG). *)
 let random_bytes (len : int) : bytes =
     let out = Bytes.create len in
-    for i = 0 to len - 1 do
-      Bytes.set_uint8 out i (Random.int 256)
-    done;
+    Mirage_crypto_rng.generate_into out len;
     out
 ;;
 
