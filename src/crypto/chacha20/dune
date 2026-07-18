@@ -1,0 +1,8 @@
+(library
+ (name chacha20)
+ (libraries codec)
+ (private_modules core)
+ (inline_tests
+  (flags (-verbose)))
+ (preprocess
+  (pps ppx_inline_test)))
