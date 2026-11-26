@@ -40,16 +40,23 @@ module Make (D : DIGEST) = struct
   ;;
 
   let hmac_verify_bytes (mac : bytes) ~(key : bytes) ~(msg : bytes) : bool =
-      let computed = hmac_bytes msg ~key in
-      equal_bytes_ct computed mac
+      if Bytes.length mac <> D.digest_size then
+        false
+      else (
+        let computed = hmac_bytes msg ~key in
+        equal_bytes_ct computed mac
+      )
   ;;
 
   let hmac_verify (mac : string) ~(key : string) ~(msg : string) : bool =
-      let computed = hmac msg ~key in
       try
-        equal_bytes_ct (Codec.Hex.to_bytes mac) (Codec.Hex.to_bytes computed)
+        let mac_bytes = Codec.Hex.to_bytes mac in
+        hmac_verify_bytes
+          mac_bytes
+          ~key:(Bytes.of_string key)
+          ~msg:(Bytes.of_string msg)
       with
-      | _ -> false
+      | Invalid_argument _ -> false
   ;;
 end
 
@@ -71,29 +78,11 @@ module DigestSha512 : DIGEST = struct
   let digest_bytes = Sha512.digest_bytes
 end
 
-module HmacSha1 = Make (struct
-    let block_size = 64
-    let digest_size = 20
-    let digest_bytes = Sha1.digest_bytes
-  end)
+module HmacSha1 = Make (DigestSha1)
 
-module HmacSha256 = Make (struct
-    let block_size = 64
-    let digest_size = 32
-    let digest_bytes = Sha256.digest_bytes
-  end)
+module HmacSha256 = Make (DigestSha256)
 
-module HmacSha512 = Make (struct
-    let block_size = 128
-    let digest_size = 64
-    let digest_bytes = Sha512.digest_bytes
-  end)
-
-let digest_size_of_algo = function
-  | `Sha_1 -> DigestSha1.digest_size
-  | `Sha_256 -> DigestSha256.digest_size
-  | `Sha_512 -> DigestSha512.digest_size
-;;
+module HmacSha512 = Make (DigestSha512)
 
 let hmac_bytes (msg : bytes) ~(key : bytes) ~(algo : algo) : bytes =
     match algo with
@@ -105,34 +94,27 @@ let hmac_bytes (msg : bytes) ~(key : bytes) ~(algo : algo) : bytes =
 let hmac_verify_bytes (mac : bytes) ~(key : bytes) ~(msg : bytes) ~(algo : algo)
   : bool
   =
-    let expected_len = digest_size_of_algo algo in
-    if Bytes.length mac <> expected_len then
-      false
-    else (
-      let computed = hmac_bytes msg ~key ~algo in
-      equal_bytes_ct computed mac
-    )
+    match algo with
+    | `Sha_1 -> HmacSha1.hmac_verify_bytes mac ~key ~msg
+    | `Sha_256 -> HmacSha256.hmac_verify_bytes mac ~key ~msg
+    | `Sha_512 -> HmacSha512.hmac_verify_bytes mac ~key ~msg
 ;;
 
 (* returns lowercase hex string. *)
 let hmac (msg : string) ~(key : string) ~(algo : algo) : string =
-    let msg_bytes = Bytes.of_string msg in
-    let key_bytes = Bytes.of_string key in
-    hmac_bytes msg_bytes ~key:key_bytes ~algo |> Codec.Hex.of_bytes
+    match algo with
+    | `Sha_1 -> HmacSha1.hmac msg ~key
+    | `Sha_256 -> HmacSha256.hmac msg ~key
+    | `Sha_512 -> HmacSha512.hmac msg ~key
 ;;
 
 let hmac_verify (mac : string) ~(key : string) ~(msg : string) ~(algo : algo)
   : bool
   =
-    try
-      let mac_bytes = Codec.Hex.to_bytes mac in
-      hmac_verify_bytes
-        mac_bytes
-        ~key:(Bytes.of_string key)
-        ~msg:(Bytes.of_string msg)
-        ~algo
-    with
-    | _ -> false
+    match algo with
+    | `Sha_1 -> HmacSha1.hmac_verify mac ~key ~msg
+    | `Sha_256 -> HmacSha256.hmac_verify mac ~key ~msg
+    | `Sha_512 -> HmacSha512.hmac_verify mac ~key ~msg
 ;;
 
 let%test "hmac-sha256 rfc4231 tc1" =
@@ -239,4 +221,33 @@ let%test "hmac-sha1 rfc2202 tc3" =
     in
     let mac = hmac_bytes msg ~key ~algo:`Sha_1 in
     Codec.Hex.of_bytes mac = "125d7342b9ac11cd91a39af48aa17b4f63f175d3"
+;;
+
+let%test "hmac_verify validates hex mac and rejects bad inputs" =
+    let key = "Jefe" in
+    let msg = "what do ya want for nothing?" in
+    let expected =
+        "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
+    in
+    let tampered =
+        "0bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
+    in
+    hmac_verify expected ~key ~msg ~algo:`Sha_256
+    && (not (hmac_verify tampered ~key ~msg ~algo:`Sha_256))
+    && (not (hmac_verify "5bdcc146" ~key ~msg ~algo:`Sha_256))
+    && not (hmac_verify "zzzz" ~key ~msg ~algo:`Sha_256)
+;;
+
+let%test "hmac_verify_bytes validates mac and rejects wrong length" =
+    let key = Bytes.of_string "Jefe" in
+    let msg = Bytes.of_string "what do ya want for nothing?" in
+    let expected =
+        Codec.Hex.to_bytes
+          "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
+    in
+    let tampered = Bytes.copy expected in
+    Bytes.set_uint8 tampered 0 (Bytes.get_uint8 tampered 0 lxor 0x01);
+    hmac_verify_bytes expected ~key ~msg ~algo:`Sha_256
+    && (not (hmac_verify_bytes tampered ~key ~msg ~algo:`Sha_256))
+    && not (hmac_verify_bytes (Bytes.create 16) ~key ~msg ~algo:`Sha_256)
 ;;

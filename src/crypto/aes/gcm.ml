@@ -145,46 +145,49 @@ let encrypt_gctr
     ct
 ;;
 
+type error =
+  | Invalid_key_length of int
+  | Invalid_iv_length of int
+  | Invalid_tag_length of int
+  | Authentication_failed
+
+let validate_key_and_iv ~(variant : variant) ~(key : bytes) ~(iv : bytes)
+  : (unit, error) result
+  =
+    let key_len = Bytes.length key in
+    if key_len <> key_length variant then
+      Error (Invalid_key_length key_len)
+    else (
+      let iv_len = Bytes.length iv in
+      if iv_len = 0 then
+        Error (Invalid_iv_length iv_len)
+      else
+        Ok ()
+    )
+;;
+
 let encrypt
       ~(variant : variant)
       ~(key : bytes)
       ~(iv : bytes)
       ~(aad : bytes)
       (pt : bytes)
-  : bytes * bytes
+  : (bytes * bytes, error) result
   =
-    let keys = key_expansion ~variant key in
-    let h = encrypt_block_with_keys ~variant (Bytes.create 16) keys in
-    let j0 = j0_of_iv ~h iv in
+    match validate_key_and_iv ~variant ~key ~iv with
+    | Error _ as err -> err
+    | Ok () ->
+      let keys = key_expansion ~variant key in
+      let h = encrypt_block_with_keys ~variant (Bytes.create 16) keys in
+      let j0 = j0_of_iv ~h iv in
 
-    let ct = encrypt_gctr ~variant ~keys ~init_counter:j0 pt in
+      let ct = encrypt_gctr ~variant ~keys ~init_counter:j0 pt in
 
-    let s = ghash ~h ~aad ~ciphertext:ct in
-    let e_j0 = encrypt_block_with_keys ~variant j0 keys in
-    let tag = xor_bytes e_j0 s in
+      let s = ghash ~h ~aad ~ciphertext:ct in
+      let e_j0 = encrypt_block_with_keys ~variant j0 keys in
+      let tag = xor_bytes e_j0 s in
 
-    (ct, tag)
-;;
-
-(* constant‑time equal *)
-let ct_equal_tag16 (a : bytes) (b : bytes) : bool =
-    let la = Bytes.length a in
-    let lb = Bytes.length b in
-    let buf_a = Bytes.create 16 in
-    let buf_b = Bytes.create 16 in
-    let len_a = min la 16 in
-    let len_b = min lb 16 in
-
-    Bytes.blit a 0 buf_a 0 len_a;
-    Bytes.blit b 0 buf_b 0 len_b;
-
-    let diff = ref (la lxor 16 lor (lb lxor 16)) in
-
-    for i = 0 to 15 do
-      diff := !diff lor (Bytes.get_uint8 buf_a i lxor Bytes.get_uint8 buf_b i)
-    done;
-
-    !diff = 0
+      Ok (ct, tag)
 ;;
 
 let decrypt
@@ -193,22 +196,29 @@ let decrypt
       ~(iv : bytes)
       ~(aad : bytes)
       ((ct, tag) : bytes * bytes)
+  : (bytes, error) result
   =
-    let keys = key_expansion ~variant key in
-    let h = encrypt_block_with_keys ~variant (Bytes.create 16) keys in
+    match validate_key_and_iv ~variant ~key ~iv with
+    | Error _ as err -> err
+    | Ok () ->
+      let tag_len = Bytes.length tag in
+      if tag_len <> 16 then
+        Error (Invalid_tag_length tag_len)
+      else (
+        let keys = key_expansion ~variant key in
+        let h = encrypt_block_with_keys ~variant (Bytes.create 16) keys in
 
-    let j0 = j0_of_iv ~h iv in
+        let j0 = j0_of_iv ~h iv in
 
-    let s = ghash ~h ~aad ~ciphertext:ct in
-    let e_j0 = encrypt_block_with_keys ~variant j0 keys in
-    let tag' = xor_bytes e_j0 s in
+        let s = ghash ~h ~aad ~ciphertext:ct in
+        let e_j0 = encrypt_block_with_keys ~variant j0 keys in
+        let tag' = xor_bytes e_j0 s in
 
-    if not (ct_equal_tag16 tag tag') then
-      invalid_arg "decrypt:fail verification tag";
-
-    let pt = encrypt_gctr ~variant ~keys ~init_counter:j0 ct in
-
-    pt
+        if not (equal_bytes_ct tag tag') then
+          Error Authentication_failed
+        else
+          Ok (encrypt_gctr ~variant ~keys ~init_counter:j0 ct)
+      )
 ;;
 
 (* 
@@ -226,12 +236,12 @@ let%test "gcm aes128 empty pt/aad" =
     let pt = Hex.to_bytes "" in
     let aad = Hex.to_bytes "" in
 
-    let (ct, tag) = encrypt ~variant:Aes_128 ~key ~iv ~aad pt in
-
     let exp_ct = Hex.to_bytes "" in
     let exp_tag = Hex.to_bytes "58e2fccefa7e3061367f1d57a4e7455a" in
 
-    exp_ct = ct && exp_tag = tag
+    match encrypt ~variant:Aes_128 ~key ~iv ~aad pt with
+    | Ok (ct, tag) -> Bytes.equal exp_ct ct && Bytes.equal exp_tag tag
+    | Error _ -> false
 ;;
 
 let%test "gcm aes128 single block pt" =
@@ -240,12 +250,12 @@ let%test "gcm aes128 single block pt" =
     let pt = Hex.to_bytes "00000000000000000000000000000000" in
     let aad = Hex.to_bytes "" in
 
-    let (ct, tag) = encrypt ~variant:Aes_128 ~key ~iv ~aad pt in
-
     let exp_ct = Hex.to_bytes "0388dace60b6a392f328c2b971b2fe78" in
     let exp_tag = Hex.to_bytes "ab6e47d42cec13bdf53a67b21257bddf" in
 
-    exp_ct = ct && exp_tag = tag
+    match encrypt ~variant:Aes_128 ~key ~iv ~aad pt with
+    | Ok (ct, tag) -> Bytes.equal exp_ct ct && Bytes.equal exp_tag tag
+    | Error _ -> false
 ;;
 
 let%test "gcm aes128 with aad and multi-block pt" =
@@ -257,15 +267,15 @@ let%test "gcm aes128 with aad and multi-block pt" =
     in
     let aad = Hex.to_bytes "feedfacedeadbeeffeedfacedeadbeefabaddad2" in
 
-    let (ct, tag) = encrypt ~variant:Aes_128 ~key ~iv ~aad pt in
-
     let exp_ct =
         Hex.to_bytes
           "42831ec2217774244b7221b784d0d49ce3aa212f2c02a4e035c17e2329aca12e21d514b25466931c7d8f6a5aac84aa051ba30b396a0aac973d58e091"
     in
     let exp_tag = Hex.to_bytes "5bc94fbc3221a5db94fae95ae7121a47" in
 
-    exp_ct = ct && exp_tag = tag
+    match encrypt ~variant:Aes_128 ~key ~iv ~aad pt with
+    | Ok (ct, tag) -> Bytes.equal exp_ct ct && Bytes.equal exp_tag tag
+    | Error _ -> false
 ;;
 
 let%test "gcm aes128 decrypt ok" =
@@ -276,10 +286,12 @@ let%test "gcm aes128 decrypt ok" =
           "d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b39"
     in
     let aad = Hex.to_bytes "feedfacedeadbeeffeedfacedeadbeefabaddad2" in
-    let (ct, tag) = encrypt ~variant:Aes_128 ~key ~iv ~aad pt in
-    let pt' = decrypt ~variant:Aes_128 ~key ~iv ~aad (ct, tag) in
-
-    pt = pt'
+    match encrypt ~variant:Aes_128 ~key ~iv ~aad pt with
+    | Error _ -> false
+    | Ok (ct, tag) ->
+      ( match decrypt ~variant:Aes_128 ~key ~iv ~aad (ct, tag) with
+        | Ok pt' -> Bytes.equal pt pt'
+        | Error _ -> false )
 ;;
 
 let%test "gcm aes128 decrypt fail on bad tag" =
@@ -287,14 +299,53 @@ let%test "gcm aes128 decrypt fail on bad tag" =
     let iv = Hex.to_bytes "000000000000000000000000" in
     let pt = Hex.to_bytes "00000000000000000000000000000000" in
     let aad = Hex.to_bytes "" in
-    let (ct, tag) = encrypt ~variant:Aes_128 ~key ~iv ~aad pt in
-    let bad_tag = Bytes.copy tag in
-    let first = Bytes.get_uint8 bad_tag 0 in
-    Bytes.set_uint8 bad_tag 0 (first lxor 0x01);
+    match encrypt ~variant:Aes_128 ~key ~iv ~aad pt with
+    | Error _ -> false
+    | Ok (ct, tag) ->
+      let bad_tag = Bytes.copy tag in
+      let first = Bytes.get_uint8 bad_tag 0 in
+      Bytes.set_uint8 bad_tag 0 (first lxor 0x01);
+      ( match decrypt ~variant:Aes_128 ~key ~iv ~aad (ct, bad_tag) with
+        | Error Authentication_failed -> true
+        | Ok _ | Error _ -> false )
+;;
 
-    try
-      let _ = decrypt ~variant:Aes_128 ~key ~iv ~aad (ct, bad_tag) in
-      false
+let%test "gcm rejects empty iv" =
+    let key = Bytes.create 16 in
+    let iv = Bytes.empty in
+    let aad = Bytes.empty in
+    let pt = Bytes.of_string "hello" in
+    match
+      ( encrypt ~variant:Aes_128 ~key ~iv ~aad pt,
+        decrypt ~variant:Aes_128 ~key ~iv ~aad (pt, Bytes.create 16) )
     with
-    | Invalid_argument _ -> true
+    | (Error (Invalid_iv_length 0), Error (Invalid_iv_length 0)) -> true
+    | _ -> false
+;;
+
+let%test "gcm rejects invalid key and tag lengths" =
+    let key = Bytes.create 16 in
+    let bad_key = Bytes.create 15 in
+    let iv = Bytes.create 12 in
+    let aad = Bytes.empty in
+    let pt = Bytes.of_string "hello" in
+    match
+      ( encrypt ~variant:Aes_128 ~key:bad_key ~iv ~aad pt,
+        decrypt ~variant:Aes_128 ~key ~iv ~aad (pt, Bytes.create 15) )
+    with
+    | (Error (Invalid_key_length 15), Error (Invalid_tag_length 15)) -> true
+    | _ -> false
+;;
+
+let%test "gcm round-trip with non-12-byte iv" =
+    let key = Bytes.make 32 '\x42' in
+    let iv = Bytes.make 16 '\x13' in
+    let aad = Bytes.of_string "header" in
+    let pt = Bytes.of_string "non-96-bit iv still uses GHASH for J0" in
+    match encrypt ~variant:Aes_256 ~key ~iv ~aad pt with
+    | Error _ -> false
+    | Ok (ct, tag) ->
+      ( match decrypt ~variant:Aes_256 ~key ~iv ~aad (ct, tag) with
+        | Ok pt' -> Bytes.equal pt pt'
+        | Error _ -> false )
 ;;

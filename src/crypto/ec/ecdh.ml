@@ -75,7 +75,7 @@ let derive_bits ~(private_key : private_key) ~(public_key : public_key) : bytes 
     match (private_key.curve, public_key.curve) with
     | (`P256, `P256) ->
       if not (P256.is_valid_public_key public_key.point) then
-        invalid_arg "import_public_key_raw: invalid public key";
+        invalid_arg "derive_bits: invalid public key";
 
       let shared = P256.scalar_mult private_key.d public_key.point in
       ( match shared with

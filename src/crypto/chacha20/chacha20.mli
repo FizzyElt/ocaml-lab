@@ -10,8 +10,8 @@ val key_of_bytes : bytes -> (key, error) result
 val nonce_of_bytes : bytes -> (nonce, error) result
 
 val crypt
-  :  key:key
-  -> nonce:nonce
-  -> initial_counter:int32
-  -> bytes
-  -> (bytes, error) result
+  :  key:key ->
+  nonce:nonce ->
+  initial_counter:int32 ->
+  bytes ->
+  (bytes, error) result

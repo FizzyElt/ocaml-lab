@@ -26,8 +26,8 @@ let encode (data : bytes) : string =
           None
     in
     let v = function
-        | Some x -> x
-        | None -> 0
+      | Some x -> x
+      | None -> 0
     in
 
     let rec loop i o =
@@ -132,7 +132,8 @@ let decode_padded (s : string) : bytes =
     in
     (* Enforce canonical RFC 4648 encoding by checking discarded bits are zero. *)
     let require_zero_bits value mask =
-        if value land mask <> 0 then invalid_arg "base32: non-canonical padding bits"
+        if value land mask <> 0 then
+          invalid_arg "base32: non-canonical padding bits"
     in
 
     let rec loop i o =
@@ -155,9 +156,7 @@ let decode_padded (s : string) : bytes =
           if block_pad <= 4 then (
             let n2 = idx s.[i + 2] in
             let n3 = idx s.[i + 3] in
-            let b1 =
-                ((n1 land 0x03) lsl 6) lor (n2 lsl 1) lor (n3 lsr 4)
-            in
+            let b1 = ((n1 land 0x03) lsl 6) lor (n2 lsl 1) lor (n3 lsr 4) in
             Bytes.set_uint8 out (o + 1) b1;
             if block_pad = 4 then require_zero_bits n3 0x0F;
 
@@ -170,11 +169,7 @@ let decode_padded (s : string) : bytes =
               if block_pad <= 1 then (
                 let n5 = idx s.[i + 5] in
                 let n6 = idx s.[i + 6] in
-                let b3 =
-                    ((n4 land 0x01) lsl 7)
-                    lor (n5 lsl 2)
-                    lor (n6 lsr 3)
-                in
+                let b3 = ((n4 land 0x01) lsl 7) lor (n5 lsl 2) lor (n6 lsr 3) in
                 Bytes.set_uint8 out (o + 3) b3;
                 if block_pad = 1 then require_zero_bits n6 0x07;
 
@@ -193,9 +188,7 @@ let decode_padded (s : string) : bytes =
     out
 ;;
 
-let decode (s : string) : bytes =
-    decode_padded s
-;;
+let decode (s : string) : bytes = decode_padded s
 
 let decode_unpadded (s : string) : bytes =
     (* Strip any trailing '=' the caller may have included, then re-pad. *)
@@ -258,7 +251,9 @@ let%test _ = Bytes.equal (decode_unpadded "MZXQ") (Bytes.of_string "fo")
 let%test _ = Bytes.equal (decode_unpadded "MZXW6") (Bytes.of_string "foo")
 let%test _ = Bytes.equal (decode_unpadded "MZXW6YQ") (Bytes.of_string "foob")
 let%test _ = Bytes.equal (decode_unpadded "MZXW6YTB") (Bytes.of_string "fooba")
-let%test _ = Bytes.equal (decode_unpadded "MZXW6YTBOI") (Bytes.of_string "foobar")
+let%test _ =
+    Bytes.equal (decode_unpadded "MZXW6YTBOI") (Bytes.of_string "foobar")
+;;
 
 (* Tolerates extra padding too. *)
 let%test _ = Bytes.equal (decode_unpadded "MY======") (Bytes.of_string "f")

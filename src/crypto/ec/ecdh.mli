@@ -1,18 +1,18 @@
 type named_curve = [ `P256 ]
 
 type public_key =
-  { curve : named_curve
-  ; point : P256.point
+  { curve : named_curve;
+    point : P256.point
   }
 
 type private_key =
-  { curve : named_curve
-  ; d : P256.scalar
+  { curve : named_curve;
+    d : P256.scalar
   }
 
 type key_pair =
-  { public_key : public_key
-  ; private_key : private_key
+  { public_key : public_key;
+    private_key : private_key
   }
 
 val generate_key : named_curve:named_curve -> key_pair

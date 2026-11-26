@@ -99,7 +99,7 @@ let scalar_of_bytes (b : bytes) : Z.t =
 ;;
 let scalar_to_bytes (z : Z.t) : bytes =
     if Z.compare z Z.one < 0 || Z.compare z n >= 0 then
-      invalid_arg "scalar_of_bytes: out of range";
+      invalid_arg "scalar_to_bytes: out of range";
     bytes_of_z_be_padded z ~len:scalar_size_bytes
 ;;
 

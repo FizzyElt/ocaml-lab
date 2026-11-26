@@ -11,7 +11,9 @@ type config =
     algo : algo
   }
 
-let default_config (secret : bytes) : config = { secret; digits = 6; algo = SHA_1 }
+let default_config (secret : bytes) : config =
+    { secret; digits = 6; algo = SHA_1 }
+;;
 
 let pow10 n =
     let rec loop acc i =
@@ -124,6 +126,6 @@ let%test "verify_hotp exact match" =
         }
     in
     verify_hotp cfg ~counter:0L ~code:"755224"
-    && not (verify_hotp cfg ~counter:0L ~code:"000000")
+    && (not (verify_hotp cfg ~counter:0L ~code:"000000"))
     && not (verify_hotp cfg ~counter:1L ~code:"755224")
 ;;

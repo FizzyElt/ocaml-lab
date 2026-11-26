@@ -29,10 +29,10 @@ let blocks_needed length =
       1 + ((length - 1) / 64)
 ;;
 
-let unit32_to_int64 value = Int64.logand (Int64.of_int32 value) 0xffff_ffffL
+let uint32_to_int64 value = Int64.logand (Int64.of_int32 value) 0xffff_ffffL
 
 let counter_has_capacity ~initial_counter ~blocks =
-    let counter = unit32_to_int64 initial_counter in
+    let counter = uint32_to_int64 initial_counter in
     let available = Int64.sub 0x1_0000_0000L counter in
     Int64.of_int blocks <= available
 ;;
@@ -64,7 +64,7 @@ let crypt
               Bytes.get_uint8 input (offset + i)
               lxor Bytes.get_uint8 keystream i
           in
-          Bytes.set_int8 output (offset + i) encrypted_byte
+          Bytes.set_uint8 output (offset + i) encrypted_byte
         done
       done;
 
@@ -73,22 +73,24 @@ let crypt
 ;;
 
 let%test "key length validation" =
-    match key_of_bytes (Bytes.create 31), key_of_bytes (Bytes.create 33) with
-    | Error (Invalid_key_length 31), Error (Invalid_key_length 33) -> true
+    match (key_of_bytes (Bytes.create 31), key_of_bytes (Bytes.create 33)) with
+    | (Error (Invalid_key_length 31), Error (Invalid_key_length 33)) -> true
     | _ -> false
 ;;
 
 let%test "nonce length validation" =
-    match nonce_of_bytes (Bytes.create 11), nonce_of_bytes (Bytes.create 13) with
-    | Error (Invalid_nonce_length 11), Error (Invalid_nonce_length 13) -> true
+    match
+      (nonce_of_bytes (Bytes.create 11), nonce_of_bytes (Bytes.create 13))
+    with
+    | (Error (Invalid_nonce_length 11), Error (Invalid_nonce_length 13)) -> true
     | _ -> false
 ;;
 
 let%test "key and nonce constructors copy their inputs" =
     let key_input = Bytes.make 32 '\x11' in
     let nonce_input = Bytes.make 12 '\x22' in
-    match key_of_bytes key_input, nonce_of_bytes nonce_input with
-    | Ok (Key key), Ok (Nonce nonce) ->
+    match (key_of_bytes key_input, nonce_of_bytes nonce_input) with
+    | (Ok (Key key), Ok (Nonce nonce)) ->
       Bytes.set key_input 0 '\xff';
       Bytes.set nonce_input 0 '\xff';
       Bytes.get key 0 = '\x11' && Bytes.get nonce 0 = '\x22'
@@ -107,7 +109,7 @@ let%test "blocks needed at 64-byte boundaries" =
 let%test "counter capacity at uint32 upper boundary" =
     counter_has_capacity ~initial_counter:0xffffffffl ~blocks:0
     && counter_has_capacity ~initial_counter:0xffffffffl ~blocks:1
-    && not (counter_has_capacity ~initial_counter:0xffffffffl ~blocks:2)
+    && (not (counter_has_capacity ~initial_counter:0xffffffffl ~blocks:2))
     && counter_has_capacity ~initial_counter:0xfffffffel ~blocks:2
     && not (counter_has_capacity ~initial_counter:0xfffffffel ~blocks:3)
 ;;
@@ -130,30 +132,40 @@ let rfc_8439_ciphertext () =
 ;;
 
 let%test "encrypt RFC 8439 section 2.4.2" =
-    match key_of_bytes (rfc_8439_key ()), nonce_of_bytes (rfc_8439_nonce ()) with
-    | Ok key, Ok nonce ->
-      (match crypt ~key ~nonce ~initial_counter:1l (rfc_8439_plaintext ()) with
-       | Ok ciphertext -> Bytes.equal ciphertext (rfc_8439_ciphertext ())
-       | Error _ -> false)
+    match
+      (key_of_bytes (rfc_8439_key ()), nonce_of_bytes (rfc_8439_nonce ()))
+    with
+    | (Ok key, Ok nonce) ->
+      ( match crypt ~key ~nonce ~initial_counter:1l (rfc_8439_plaintext ()) with
+        | Ok ciphertext -> Bytes.equal ciphertext (rfc_8439_ciphertext ())
+        | Error _ -> false )
     | _ -> false
 ;;
 
 let%test "crypt decrypts by applying the same keystream" =
-    match key_of_bytes (rfc_8439_key ()), nonce_of_bytes (rfc_8439_nonce ()) with
-    | Ok key, Ok nonce ->
-      (match crypt ~key ~nonce ~initial_counter:1l (rfc_8439_ciphertext ()) with
-       | Ok plaintext -> Bytes.equal plaintext (rfc_8439_plaintext ())
-       | Error _ -> false)
+    match
+      (key_of_bytes (rfc_8439_key ()), nonce_of_bytes (rfc_8439_nonce ()))
+    with
+    | (Ok key, Ok nonce) ->
+      ( match crypt ~key ~nonce ~initial_counter:1l (rfc_8439_ciphertext ()) with
+        | Ok plaintext -> Bytes.equal plaintext (rfc_8439_plaintext ())
+        | Error _ -> false )
     | _ -> false
 ;;
 
 let%test "crypt rejects counter overflow" =
-    match key_of_bytes (Bytes.create 32), nonce_of_bytes (Bytes.create 12) with
-    | Ok key, Ok nonce ->
-      let one_block = crypt ~key ~nonce ~initial_counter:0xffffffffl (Bytes.create 64) in
-      let two_blocks = crypt ~key ~nonce ~initial_counter:0xffffffffl (Bytes.create 65) in
-      (match one_block, two_blocks with
-       | Ok output, Error Counter_overflow -> Bytes.length output = 64
-       | _ -> false)
+    match
+      (key_of_bytes (Bytes.create 32), nonce_of_bytes (Bytes.create 12))
+    with
+    | (Ok key, Ok nonce) ->
+      let one_block =
+          crypt ~key ~nonce ~initial_counter:0xffffffffl (Bytes.create 64)
+      in
+      let two_blocks =
+          crypt ~key ~nonce ~initial_counter:0xffffffffl (Bytes.create 65)
+      in
+      ( match (one_block, two_blocks) with
+        | (Ok output, Error Counter_overflow) -> Bytes.length output = 64
+        | _ -> false )
     | _ -> false
 ;;
